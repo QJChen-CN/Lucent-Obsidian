@@ -43,13 +43,21 @@ pub(super) fn resolve(p: &mut Option<Pending>, real: Option<f64>, hold: f32) -> 
     real
 }
 
-/// Wheel lines -> volume step: 2 % a notch, 4 % when notches come fast (`wheelStep`).
-/// The volume change for `lines` wheel lines: `step` % a notch (« Pas du volume »), twice that on a fast spin.
+/// Wheel lines -> volume step: 1 % a notch at a deliberate pace, up to the user's « Pas du volume » (Settings) on a
+/// fast spin: a slow nudge is precise, a flick still crosses the bar.
 pub(crate) fn wheel_step(lines: f32, last: &mut Option<Instant>, step: f64) -> i32 {
-    let fast = last.is_some_and(|t| t.elapsed().as_millis() < 60);
-    *last = Some(Instant::now());
-    let s = step.clamp(1.0, 25.0).round() as i32;
-    let m = if fast || lines.abs() >= 2.0 { 2 * s } else { s };
+    let now = Instant::now();
+    let prev = *last;
+    let mut gap = prev.map_or(1.0, |t| now.duration_since(t).as_secs_f32());
+    *last = Some(now);
+    // A notch carrying several lines (a fast wheel, a trackpad flick) counts as a fast spin too.
+    if lines.abs() >= 2.0 {
+        gap = gap.min(0.03);
+    }
+    // 0 at a quarter second between notches, 1 on a continuous spin.
+    let speed = ((0.25 - gap) / 0.25).clamp(0.0, 1.0);
+    let max = step.clamp(1.0, 25.0) as f32;
+    let m = (1.0 + (max - 1.0) * speed.powf(1.8)).round().max(1.0) as i32;
     if lines > 0.0 { m } else { -m }
 }
 
