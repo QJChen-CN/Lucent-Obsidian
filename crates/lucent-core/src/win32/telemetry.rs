@@ -65,6 +65,8 @@ pub struct TelemetrySample {
     pub disk_free_gb: f64,
     pub disk_total_gb: f64,
     pub keyboard_layout: String,
+    /// The foreground app's input method, None when it has none (an English-only layout, the desktop).
+    pub ime: Option<super::ime::ImeState>,
     pub radios: RadioStatus,
     /// "ethernet" | "wifi" | "disconnected", the interface carrying the default route.
     pub network_type: &'static str,
@@ -569,6 +571,7 @@ pub fn start(sink: Sink) {
                     disk_free_gb: disk_cache.0,
                     disk_total_gb: disk_cache.1,
                     keyboard_layout: keyboard_layout(),
+                    ime: super::ime::state(),
                     radios: radios.clone(),
                     network_type: connection.0,
                     network_adapter: connection.1.clone(),

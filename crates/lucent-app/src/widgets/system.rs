@@ -544,20 +544,40 @@ impl DockWidget for Top {
 /// The input language; click: the installed keyboards, a pick switches the foreground app to it.
 struct Keyboard;
 
+/// The two mode words of a CJK IME's layout: composing and Latin.
+fn ime_words(layout: &str) -> (&'static str, &'static str) {
+    match layout {
+        "JPN" => ("あ", "英"),
+        "KOR" => ("한", "영"),
+        _ => ("中", "英"),
+    }
+}
+
 impl DockWidget for Keyboard {
     fn tile(&mut self, ui: &mut Ui, r: [f32; 4], _span: Span) {
         let cx = ui.cx;
         if ui.card(r, true) {
             ui.toggle_flyout = true;
         }
-        let code = cx.data.sample().map(|s| text(s, "keyboardLayout")).filter(|s| !s.is_empty()).unwrap_or("–");
+        // A CJK IME shows its mode (中 / 英); any other input shows the layout's code.
+        let sample = cx.data.sample();
+        let ime = sample.and_then(|s| s.get("ime")).unwrap_or(&Value::Null);
+        let (label, color) = if ime.is_object() {
+            let native = flag(ime, "native");
+            let (on, off) = ime_words(text(ime, "layout"));
+            let mode = if native { on } else { off };
+            (mode.to_string(), if native { cx.theme.accent } else { cx.theme.text })
+        } else {
+            let code = sample.map(|s| text(s, "keyboardLayout")).filter(|s| !s.is_empty()).unwrap_or("–");
+            (code.to_string(), cx.theme.text)
+        };
         let cy = r[1] + r[3] / 2.0;
-        let w = text_w(ui.m, code, cx.size.font, 600);
+        let w = text_w(ui.m, &label, cx.size.font, 600);
         let total = 15.0 + 6.0 + w;
         let x = r[0] + (r[2] - total) / 2.0;
         let (gx, tx) = if cx.rtl { (x + total - 7.5, x) } else { (x + 7.5, x + 21.0) };
         ui.glyph(glyph::KEYBOARD, 15.0, gx, cy, cx.theme.muted);
-        ui.label_ltr(code, cx.size.font, 600, tx, w + 1.0, cy, Align::Start, cx.theme.text);
+        ui.label_ltr(&label, cx.size.font, 600, tx, w + 1.0, cy, Align::Start, color);
     }
 
     fn flyout_width(&self, _cx: &Cx) -> Option<f32> {
@@ -569,6 +589,24 @@ impl DockWidget for Keyboard {
         let (text_c, muted, accent) = (cx.theme.text, cx.theme.muted, cx.theme.accent);
         ui.label(cx.t("widget.keyboard.name"), 13.0, 600, r[0], r[2], r[1] + 9.0, Align::Start, text_c);
         let mut y = r[1] + 22.0;
+        // The IME's own mode first: two pills, 中 or 英 (and its name next to them when it has one).
+        let ime = cx.data.sample().and_then(|s| s.get("ime")).unwrap_or(&Value::Null);
+        if ime.is_object() {
+            let native = flag(ime, "native");
+            let (on, off) = ime_words(text(ime, "layout"));
+            let w = (r[2] - 6.0) / 2.0;
+            for (k, word, lit) in [(0usize, on, native), (1, off, !native)] {
+                let x = ui.at(r, k as f32 * (w + 6.0), w);
+                let row = [x, y, w, 28.0];
+                let fill = if lit { accent } else if ui.hovered(row) { cx.theme.card_hover } else { [0.0; 4] };
+                ui.quad(lucent_render::Quad::new(x, y, w, 28.0, fill).radius(9.0));
+                ui.label(word, 12.0, 600, x + 2.0, w - 4.0, y + 14.0, Align::Center, if lit { [1.0; 4] } else { text_c });
+                if ui.clicked(row) && !lit {
+                    ui.act(Act::ImeNative(k == 0));
+                }
+            }
+            y += 34.0;
+        }
         let layouts = cx.data.get("keyboards");
         let Some(items) = layouts.as_array() else {
             ui.label(cx.t("common.loading"), 12.0, 400, r[0], r[2], y + 24.0, Align::Center, muted);

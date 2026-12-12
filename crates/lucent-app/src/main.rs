@@ -4180,6 +4180,22 @@ fn main() {
     start_apps_thread(proxy.clone(), wake_rx);
     let icons = start_icon_thread(proxy.clone());
     let pictures = start_picture_thread(proxy.clone());
+    // One-time: the input-method tile joins an existing layout once (a new default widget), unless it is there.
+    if db.kv_get("layout_ime_v1").is_none() {
+        if let Some(json) = db.kv_get("layout") {
+            if let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) {
+                let has = items.iter().any(|it| it.get("widgetId").and_then(|w| w.as_str()) == Some("keyboard"));
+                if !has && !items.is_empty() {
+                    let at = items.iter().position(|it| it.get("widgetId").and_then(|w| w.as_str()) == Some("clock")).unwrap_or(items.len());
+                    items.insert(at, serde_json::json!({ "instanceId": "keyboard-default", "widgetId": "keyboard", "span": "1x1" }));
+                    if let Ok(text) = serde_json::to_string(&items) {
+                        let _ = db.kv_set("layout", &text);
+                    }
+                }
+            }
+        }
+        let _ = db.kv_set("layout_ime_v1", "1");
+    }
     let layout = widgets::layout(db.kv_get("layout").as_deref(), &settings.disabled_modules);
     let drops = Mutex::new(proxy.clone());
     file_drag::on_drop(Box::new(move |hwnd, x, y, what| {

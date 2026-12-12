@@ -52,6 +52,8 @@ pub enum Act {
     Radio(&'static str, bool),
     Hotspot(bool),
     KeyboardLayout(i64),
+    /// The foreground IME's mode: composing (中, true) or Latin (英, false).
+    ImeNative(bool),
     Eject(String),
     Tray(String, tray_icons::Action),
     /// Keep a hidden icon on the bar, or not (`tray_pinned` name).
@@ -745,6 +747,7 @@ fn run(act: Act, host: &HostRef, rt: &tokio::runtime::Handle, poller: &Poller) {
         Act::Radio(kind, on) => slow("radio", move || report("radio", telemetry::set_radio(kind, on))),
         Act::Hotspot(on) => slow("hotspot", move || report("hotspot", telemetry::set_hotspot(on))),
         Act::KeyboardLayout(hkl) => slow("keyboard", move || report("keyboard layout", telemetry::set_keyboard_layout(hkl))),
+        Act::ImeNative(on) => slow("ime", move || report("ime", lucent_core::win32::ime::set_native(on))),
         Act::Eject(id) => {
             let (host, poller) = (host.clone(), poller.clone());
             slow("eject", move || {

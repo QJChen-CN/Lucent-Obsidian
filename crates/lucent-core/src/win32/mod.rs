@@ -23,6 +23,7 @@ pub mod guardian;
 pub mod liner;
 pub mod media_smtc;
 pub mod hidpp;
+pub mod ime;
 pub mod meter;
 pub mod microphone;
 pub mod notify;
