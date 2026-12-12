@@ -570,7 +570,7 @@ impl Widgets {
     }
 
     /// Paint every tile (rects from the dock layout) and the open flyout. `window` = its size, CSS px.
-    pub fn paint(&mut self, out: &mut Frame, cx: &CxParts, m: &mut dyn Measure, tiles: &[(usize, [f32; 4])], window: (f32, f32), dt: f32) {
+    pub fn paint(&mut self, out: &mut Frame, cx: &CxParts, ink: &Theme, m: &mut dyn Measure, tiles: &[(usize, [f32; 4])], window: (f32, f32), dt: f32) {
         out.acts.append(&mut self.pending);
         let mut toggles = Vec::new();
         let open = self.open_index();
@@ -578,9 +578,10 @@ impl Widgets {
         let from = (out.painter.quads.len(), out.painter.texts.len());
         // Tiles of a resized bar: their line offsets grow with its font (flyouts keep theirs).
         set_line_scale((cx.size.font / 13.0).max(1.0));
+        let tile_cx = cx.with_theme(ink);
         for &(i, r) in tiles {
             self.tiles[i] = r;
-            let c = cx.cx(&self.data, &self.items[i].instance);
+            let c = tile_cx.cx(&self.data, &self.items[i].instance);
             let mut ui = Ui::new(out.painter, m, &mut self.input, &mut out.acts, &c, 1.0);
             ui.id_base = i as u64 * 1_000_003;
             ui.open = open == Some(i);
@@ -799,6 +800,11 @@ pub struct CxParts<'a> {
 }
 
 impl<'a> CxParts<'a> {
+    /// The same parts with another theme: the ink the bar's tiles take over a bright backdrop.
+    pub fn with_theme<'b>(&'b self, theme: &'b Theme) -> CxParts<'b> {
+        CxParts { settings: self.settings, theme, size: self.size, lang: self.lang, now: self.now, card_radius: self.card_radius, icons: self.icons, pictures: self.pictures }
+    }
+
     pub fn cx<'b>(&'b self, data: &'b Data, instance: &'b str) -> Cx<'b> {
         Cx { data, settings: self.settings, theme: self.theme, size: self.size, lang: self.lang, rtl: self.lang.is_rtl(), now: self.now, instance, card_radius: self.card_radius, icons: self.icons, pictures: self.pictures }
     }

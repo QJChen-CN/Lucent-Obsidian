@@ -131,6 +131,9 @@ pub enum Command {
     /// An app pinned to Lucent's Start menu (Â« Ã‰pingler au menu DÃ©marrer Â»).
     PinStart { target: String, name: String, icon_key: String },
     UnpinStart(String),
+    /// « Menu système »: the shell's own menu for the app (its shortcut or exe). It runs in a helper copy of the
+    /// exe, where the shell extensions it loads can crash without taking the dock down.
+    AppMenu(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,6 +326,9 @@ pub struct Dock {
     pub settings: Settings,
     pub lang: Lang,
     pub theme: Theme,
+    /// The backdrop behind the capsule is bright: the bar's own labels and tiles take a dark ink (menus, flyout
+    /// cards and the window preview keep the theme's: they sit on a dark panel of their own).
+    pub bright: bool,
     pub size: Size,
     pub apps: Vec<AppEntry>,
     pub icons: Layers,
@@ -509,6 +515,7 @@ impl Dock {
             settings,
             lang,
             theme,
+            bright: false,
             size,
             apps: Vec::new(),
             icons: Layers::default(),
@@ -1256,12 +1263,30 @@ impl Dock {
         if self.rtl() { [after, before] } else { [before, after] }
     }
 
+    /// The bar's own theme: over a bright backdrop the glass is light, so its labels and tiles take a dark ink. Menus,
+    /// flyout cards and the window preview keep the theme's ink: they sit on a dark panel of their own.
+    fn ink(&self) -> Theme {
+        let glassy = matches!(self.theme.body, Body::Live | Body::Solid) || self.theme.id == "transparent";
+        if !self.bright || !glassy || self.backdrop_thumb().is_some() {
+            return self.theme.clone();
+        }
+        let mut t = self.theme.clone();
+        t.text = theme::rgba(0x14, 0x16, 0x1B, 1.0);
+        t.muted = theme::rgba(0x14, 0x16, 0x1B, 0.72);
+        t.faint = theme::rgba(0x14, 0x16, 0x1B, 0.46);
+        t.track = theme::rgba(0, 0, 0, 0.16);
+        t.card = theme::rgba(0, 0, 0, 0.06);
+        t.card_hover = theme::rgba(0, 0, 0, 0.11);
+        t
+    }
+
     fn paint_sbars(&self, p: &mut Painter) {
+        let ink = self.ink();
         for k in 0..2 {
             let Some((track, bx, bw)) = self.sbar_geom(k) else { continue };
             let hot = self.sbar.is_some_and(|s| s.0 == k) || self.on_sbar(self.cursor) == Some(k);
-            p.quad(Quad::new(track[0], track[1], track[2], track[3], with_alpha(self.theme.text, 0.14)).radius(track[3] / 2.0));
-            p.quad(Quad::new(bx, track[1], bw, track[3], with_alpha(self.theme.text, if hot { 0.75 } else { 0.5 })).radius(track[3] / 2.0));
+            p.quad(Quad::new(track[0], track[1], track[2], track[3], with_alpha(ink.text, 0.14)).radius(track[3] / 2.0));
+            p.quad(Quad::new(bx, track[1], bw, track[3], with_alpha(ink.text, if hot { 0.75 } else { 0.5 })).radius(track[3] / 2.0));
         }
     }
 
@@ -1384,7 +1409,8 @@ impl Dock {
                 caps.push([r[0], pill[1] + (pill[3] - th) / 2.0, it.w, th]);
             }
         }
-        let t = &self.theme;
+        let ink = self.ink();
+        let t = &ink;
         let fill = [t.menu[0], t.menu[1], t.menu[2], 0.78];
         let radius = widgets::card_radius(self.radius(), &self.size);
         for c in caps {
@@ -1671,7 +1697,8 @@ impl Dock {
         // A scrolling widget strip: tiles cut to its visible part (flyouts are not).
         self.widgets.tile_clip = self.strip_window(1).map(|(x, w)| ([x, pill[1] - 200.0, w, pill[3] + 400.0], self.fades(1)));
         let mut wf = widgets::Frame { painter: &mut p, acts: Vec::new(), moving: false, wake: None };
-        self.widgets.paint(&mut wf, &parts, m, &tiles, self.window, dt);
+        let ink = self.ink();
+        self.widgets.paint(&mut wf, &parts, &ink, m, &tiles, self.window, dt);
         let (mut acts, wmoving, wwake) = (wf.acts, wf.moving, wf.wake);
         // A widget asked for the glass menu (a hidden icon's right click, Start's power button): opened at the cursor.
         if let Some(req) = acts.iter().position(|a| matches!(a, Act::TrayMenu(..) | Act::PowerMenu)).map(|i| acts.remove(i)) {
@@ -1751,7 +1778,8 @@ impl Dock {
 
     fn paint_start(&self, p: &mut Painter, hovered: Option<&Key>) {
         let Some(node) = self.layout.get(Node::Start) else { return };
-        let t = &self.theme;
+        let ink = self.ink();
+        let t = &ink;
         let a = self.alpha.get(&Key::Start).copied().unwrap_or(1.0);
         let mut r = self.rect_of(&Key::Start, node.w);
         let k = if self.pressed(&Key::Start) { 0.94 } else { 1.0 };
@@ -1825,7 +1853,8 @@ impl Dock {
     }
 
     fn paint_apps(&self, p: &mut Painter, m: &mut dyn Measure, slots: &[(usize, f32, f32)], hovered: Option<&Key>) {
-        let t = &self.theme;
+        let ink = self.ink();
+        let t = &ink;
         let pill = self.pill();
         let pill_cy = pill[1] + pill[3] / 2.0;
         let dragged = self.drag.as_ref().map(|d| d.from);
@@ -1879,7 +1908,8 @@ impl Dock {
     }
 
     fn paint_end(&self, p: &mut Painter, _m: &mut dyn Measure, hovered: Option<&Key>) {
-        let t = &self.theme;
+        let ink = self.ink();
+        let t = &ink;
         if let Some(node) = self.layout.get(Node::Separator) {
             let r = self.rect_of(&Key::Separator, node.w);
             let h = r[3] * 0.55;
@@ -2005,7 +2035,8 @@ impl Dock {
         let Some(pl) = &self.pull else { return };
         let Some(&(_, r)) = tiles.iter().find(|(k, _)| *k == pl.k) else { return };
         let (dx, dy) = (self.cursor.0 - pl.at.0, self.cursor.1 - pl.at.1);
-        let t = &self.theme;
+        let ink = self.ink();
+        let t = &ink;
         let auto = self.widgets.items.get(pl.k).is_some_and(|it| it.span == Span::Auto);
         let rim = match (pl.out, auto) {
             (true, true) => [0.94, 0.33, 0.31, 0.9],
@@ -2518,6 +2549,15 @@ impl Dock {
                 if let Some(Key::Widget(k)) = press.key.as_ref().filter(|_| self.key_at(p) == press.key) {
                     if self.widgets.takes_right_click(*k, p) {
                         return None;
+                    }
+                }
+                // « Menu système »: the shell draws the app's own menu (in a helper copy); Shift always keeps Lucent's.
+                if self.settings.app_menu_native && !lucent_core::win32::os::shift_down() {
+                    if let Some(Key::App(id)) = press.key.as_ref().filter(|_| self.key_at(p) == press.key) {
+                        let path = self.apps.iter().find(|a| &a.id == id).and_then(|a| a.launch_path.clone());
+                        if let Some(path) = path.filter(|path| std::path::Path::new(path).is_absolute()) {
+                            return Some(Command::AppMenu(path));
+                        }
                     }
                 }
                 self.open_menu(press.key, p, m, s);

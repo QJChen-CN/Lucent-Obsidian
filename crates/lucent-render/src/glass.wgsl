@@ -272,12 +272,10 @@ fn fs_composite(v: VsOut) -> @location(0) vec4f {
     let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     col = max(mix(vec3f(luma), col, u_vibrancy()), vec3f(0.0));
 
-    // Adaptive veil from the scene luminance: a bright backdrop gets a dark scrim so the white labels stay legible,
-    // then a faint white lift that fades as that scrim grows.
-    let bright = smoothstep(0.45, 0.92, u_lum());
-    let veil = clamp(0.26 * cu.tint.a + 0.07 * bright + 0.04 * smoothstep(0.55, 0.98, luma) + 0.72 * bright * bright, 0.0, 0.92);
+    // Adaptive veil from the scene luminance, then a faint white lift.
+    let veil = clamp(0.26 * cu.tint.a + 0.07 * smoothstep(0.35, 0.95, u_lum()) + 0.04 * smoothstep(0.55, 0.98, luma), 0.0, 0.9);
     col = mix(col, cu.tint.rgb, veil);
-    col = mix(col, vec3f(1.0), (0.02 + 0.2 * cu.tint.a) * (1.0 - 0.5 * bright));
+    col = mix(col, vec3f(1.0), 0.02 + 0.2 * cu.tint.a);
 
     // Chosen glass tint sweeping left -> right across the palette.
     let sweep = mix(mix(cu.amb0.rgb, cu.amb1.rgb, clamp(puv.x * 2.0, 0.0, 1.0)), cu.amb2.rgb, clamp(puv.x * 2.0 - 1.0, 0.0, 1.0));

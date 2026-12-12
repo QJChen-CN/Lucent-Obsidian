@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use lucent_core::graphics;
 use lucent_core::i18n::{Lang, Text, tr as native, ui as tr, ui_dyn, ui_fill};
+use lucent_core::i18n::bi;
 use lucent_core::providers::prayer_times;
 use lucent_core::storage::settings::{MAX_BAR_HEIGHT, MIN_BAR_HEIGHT, Settings, WorldClock};
 use lucent_render::{Gpu, Quad, Rgba};
@@ -1078,6 +1079,16 @@ fn build() -> Table {
     b.row(Label::None, None, Ctl::Actions(&[(K("menu.addWidgets"), Cmd::Picker)]));
     b.sec(K("settings.dock"), None);
     b.row(K("settings.lockWidgets"), Some("settings.lockWidgetsHint"), toggle!(lock_widgets));
+    b.row(
+        K("settings.appMenu"),
+        Some("settings.appMenuHint"),
+        seg(
+            &["lucent", "native"],
+            |s| (if s.app_menu_native { "native" } else { "lucent" }).into(),
+            |s, v| s.app_menu_native = v == "native",
+            |l, v| bi(l, if v == "native" { "Menu Windows" } else { "Menu Lucent" }, if v == "native" { "Windows menu" } else { "Lucent menu" }).into(),
+        ),
+    );
     b.row(K("settings.lockBarSize"), Some("settings.lockBarSizeHint"), toggle!(lock_bar_size));
     b.row(K("settings.appsScope"), Some("settings.appsScopeHint"), seg(&["all", "monitor"], |s| s.apps_scope.clone(), |s, v| s.apps_scope = v.into(), |l, v| dk(l, &format!("settings.appsScope.{v}"), v)));
     b.row(

@@ -12,6 +12,11 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LO
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::core::{HRESULT, s, w};
 
+/// Shift is down right now (the dock's app icons: Shift+right-click keeps Lucent's own menu).
+pub fn shift_down() -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT.0 as i32) < 0 }
+}
+
 #[link(name = "ntdll")]
 unsafe extern "system" {
     fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32;
