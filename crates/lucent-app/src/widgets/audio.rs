@@ -70,21 +70,85 @@ struct Volume {
     pending: Option<Pending>,
     apps: HashMap<u32, Pending>,
     last_wheel: Option<Instant>,
+    /// Its note (the tile face) was asked for once, on the first draw.
+    asked: bool,
     /// The flyout tab: sound (0), Wi-Fi (1) or Bluetooth (2).
     tab: usize,
     /// A clicked radio switch, held until a sample agrees (radio_on).
     wifi_held: Option<(bool, Instant)>,
     bt_held: Option<(bool, Instant)>,
+    /// The collapsed tile's face, read from its note on every draw (`needs` keeps its topic polled).
+    face: Face,
+}
+
+/// Bars lit for a 0..=100 link quality (0..=4), as the Wi-Fi widget's.
+fn bars(signal: f64) -> usize {
+    match signal {
+        s if s >= 75.0 => 4,
+        s if s >= 50.0 => 3,
+        s if s >= 25.0 => 2,
+        s if s > 0.0 => 1,
+        _ => 0,
+    }
+}
+
+/// What the collapsed tile of the panel shows; the panel behind it is the same on all three.
+#[derive(Clone, Copy, PartialEq)]
+enum Face {
+    Volume,
+    Wifi,
+    Bluetooth,
+}
+
+impl Default for Face {
+    fn default() -> Self {
+        Face::Volume
+    }
+}
+
+/// The face the tile was set to (its note `note:volume:<instance>`), "volume" when unset.
+pub(crate) fn volume_face(data: &crate::widgets::data::Data, instance: &str) -> String {
+    match data.get(&format!("note:volume:{instance}")).as_str().unwrap_or("") {
+        "wifi" => "wifi".to_string(),
+        "bluetooth" => "bluetooth".to_string(),
+        _ => "volume".to_string(),
+    }
+}
+
+fn face(cx: &Cx) -> Face {
+    match volume_face(cx.data, cx.instance).as_str() {
+        "wifi" => Face::Wifi,
+        "bluetooth" => Face::Bluetooth,
+        _ => Face::Volume,
+    }
 }
 
 impl DockWidget for Volume {
-    fn width(&mut self, _cx: &Cx, m: &mut dyn Measure, span: Span, size: &Size) -> f32 {
+    fn width(&mut self, cx: &Cx, m: &mut dyn Measure, span: Span, size: &Size) -> f32 {
         // `fit="icon"`: 4 px 7 px around the glyph and the StableValue « 100% ».
-        if span == Span::One { 7.0 + 17.0 + 8.0 + text_w(m, "100%", size.small, 600) + 7.0 + 2.0 } else { span_width(size, span) }
+        if span != Span::One {
+            return span_width(size, span);
+        }
+        // 4 px + 7 px around the glyph; the "100%" value only on the volume face.
+        match face(cx) {
+            Face::Volume => 7.0 + 17.0 + 8.0 + text_w(m, "100%", size.small, 600) + 7.0 + 2.0,
+            Face::Wifi => 7.0 + 18.0 + 7.0 + 2.0,
+            Face::Bluetooth => 7.0 + 17.0 + 7.0 + 2.0,
+        }
     }
 
     fn tile(&mut self, ui: &mut Ui, r: [f32; 4], span: Span) {
         let cx = ui.cx;
+        if !self.asked {
+            self.asked = true;
+            ui.act(Act::LoadNote(format!("volume:{}", cx.instance)));
+        }
+        self.face = if span == Span::One { face(cx) } else { Face::Volume };
+        match self.face {
+            Face::Wifi => return self.wifi_tile(ui, r),
+            Face::Bluetooth => return self.bt_tile(ui, r),
+            Face::Volume => {}
+        }
         let s = cx.data.get("audio:state");
         let available = flag(s, "available");
         let muted = flag(s, "muted");
@@ -139,8 +203,16 @@ impl DockWidget for Volume {
     }
 
     fn needs(&self, open: bool) -> Vec<Need> {
-        // The radios and their lists only while the panel is open (Telemetry carries the radio states).
-        if open { vec![Need::Audio, Need::Mixer, Need::Telemetry, Need::Wifi, Need::Bluetooth] } else { vec![Need::Audio] }
+        // The radios and their lists only while the panel is open (Telemetry carries the radio states); a tile
+        // face that shows one of them keeps its own topic polled.
+        let mut v = vec![Need::Audio];
+        if open {
+            v.extend([Need::Mixer, Need::Telemetry, Need::Wifi, Need::Bluetooth]);
+        } else if self.face != Face::Volume {
+            v.push(Need::Telemetry);
+            v.push(if self.face == Face::Wifi { Need::Wifi } else { Need::Bluetooth });
+        }
+        v
     }
 }
 
@@ -183,6 +255,49 @@ fn radio_on(held: &mut Option<(bool, Instant)>, cx: &Cx, key: &str) -> Option<bo
 }
 
 impl Volume {
+    /// The Wi-Fi face: the radio's state and the signal bars of the network in use.
+    fn wifi_tile(&mut self, ui: &mut Ui, r: [f32; 4]) {
+        let cx = ui.cx;
+        if ui.card(r, true) {
+            // The tile shows the Wi-Fi: its click opens the panel on that tab.
+            self.tab = 1;
+            ui.toggle_flyout = true;
+        }
+        let on = radio_on(&mut self.wifi_held, cx, "wifi");
+        let net = cx.data.get("wifi");
+        let current = net.as_array().and_then(|l| l.iter().find(|n| flag(n, "connected")));
+        let signal = current.and_then(|n| num(n, "signal")).unwrap_or(0.0);
+        let lit = bars(if on == Some(true) && current.is_some() { signal } else { 0.0 });
+        let cy = r[1] + r[3] / 2.0;
+        let gx = ui.at(r, r[2] / 2.0, 0.0);
+        let color = if on == Some(false) { cx.theme.faint } else { cx.theme.text };
+        ui.glyph(glyph::WIFI, 17.0, gx, cy - crate::widgets::ls(4.0), color);
+        for k in 0..4 {
+            let h = 3.0 + k as f32 * 2.0;
+            let c = if k < lit { cx.theme.accent } else { cx.theme.track };
+            ui.quad(Quad::new(gx - 9.0 + k as f32 * 4.5, cy + crate::widgets::ls(12.0) - h, 3.0, h, c).radius(1.0));
+        }
+    }
+
+    /// The Bluetooth face: the radio's state, with the connected device count.
+    fn bt_tile(&mut self, ui: &mut Ui, r: [f32; 4]) {
+        let cx = ui.cx;
+        if ui.card(r, true) {
+            // The tile shows the Bluetooth: its click opens the panel on that tab.
+            self.tab = 2;
+            ui.toggle_flyout = true;
+        }
+        let on = radio_on(&mut self.bt_held, cx, "bluetooth");
+        let connected = cx.data.get("bluetooth").as_array().map_or(0, |l| l.iter().filter(|d| flag(d, "connected")).count());
+        let cy = r[1] + r[3] / 2.0;
+        let gx = ui.at(r, r[2] / 2.0, 0.0);
+        let color = if on == Some(false) { cx.theme.faint } else if connected > 0 { cx.theme.accent } else { cx.theme.text };
+        ui.glyph(glyph::BLUETOOTH, 17.0, gx, cy - crate::widgets::ls(3.0), color);
+        if connected > 0 {
+            ui.label(&connected.to_string(), cx.size.small - 1.0, 600, r[0], r[2], cy + crate::widgets::ls(9.0), Align::Center, color);
+        }
+    }
+
     /// The sound tab: the master level, the outputs, the microphones and the per-app mixer.
     fn sound(&mut self, ui: &mut Ui, r: [f32; 4], start: f32) -> f32 {
         let cx = ui.cx;

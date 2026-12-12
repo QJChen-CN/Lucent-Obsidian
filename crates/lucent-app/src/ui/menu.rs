@@ -60,12 +60,23 @@ pub enum Action {
     Shutdown,
     RestartConfirm,
     ShutdownConfirm,
+    /// The volume tile's collapsed face: the volume, the Wi-Fi network or the Bluetooth radio.
+    FaceVolume,
+    FaceWifi,
+    FaceBluetooth,
 }
 
 /// The four edges for the bar's own menu, the current one checked; `position` is `Settings::position`.
 pub fn position_entries(lang: Lang, position: &str) -> Vec<Entry> {
     let rows = [(Action::PosBottom, "bottom", "menu.bottom"), (Action::PosTop, "top", "menu.top"), (Action::PosLeft, "left", "menu.left"), (Action::PosRight, "right", "menu.right")];
     rows.iter().enumerate().map(|(i, &(a, edge, key))| entry(a, i18n::ui(lang, key), if edge == position { '\u{E73E}' } else { ' ' }, true, i == 0)).collect()
+}
+
+/// On the volume tile: what its collapsed face shows, the current one checked (`face` is its note: volume / wifi /
+/// bluetooth). The panel itself is always the same, whatever the face.
+pub fn face_entries(lang: Lang, face: &str) -> Vec<Entry> {
+    let rows = [(Action::FaceVolume, "volume", "volume.title"), (Action::FaceWifi, "wifi", "toggle.wifi"), (Action::FaceBluetooth, "bluetooth", "toggle.bluetooth")];
+    rows.iter().enumerate().map(|(i, &(a, key, label))| entry(a, i18n::ui(lang, label), if key == face { '\u{E73E}' } else { ' ' }, true, i == 0)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +149,8 @@ impl Action {
             Action::Sleep => "moon",
             Action::Restart | Action::RestartConfirm => "rotate-cw",
             Action::Shutdown | Action::ShutdownConfirm => "power",
-            Action::PosBottom | Action::PosTop | Action::PosLeft | Action::PosRight | Action::StartSquare | Action::StartCircle | Action::StartOval => return None,
+            // Rows drawn with their own glyph: a check on the current edge / face, blank on the others.
+            Action::PosBottom | Action::PosTop | Action::PosLeft | Action::PosRight | Action::FaceVolume | Action::FaceWifi | Action::FaceBluetooth | Action::StartSquare | Action::StartCircle | Action::StartOval => return None,
         })
     }
 }

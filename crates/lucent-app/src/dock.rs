@@ -2664,7 +2664,16 @@ impl Dock {
             (None, Some(Key::Widget(k))) => {
                 let name = self.widgets.items.get(*k).map_or("", |it| crate::picker::widget_name(self.lang, &it.widget));
                 let frame = self.widgets.items.get(*k).filter(|it| it.widget == "media-frame").map(|it| widgets::frame_file(&self.widgets.data, &it.instance).is_some());
-                (Target::Widget(*k), menu::widget_entries(self.lang, menu::intern(i18n::ui_fill(self.lang, "menu.removeWidget", &[("name", name)])), frame, self.settings.lock_widgets))
+                let mut e = menu::widget_entries(self.lang, menu::intern(i18n::ui_fill(self.lang, "menu.removeWidget", &[("name", name)])), frame, self.settings.lock_widgets);
+                // The volume panel's tile: what its collapsed face shows (the current one checked).
+                if let Some(it) = self.widgets.items.get(*k).filter(|it| it.widget == "volume") {
+                    let face = widgets::audio::volume_face(&self.widgets.data, &it.instance);
+                    e.splice(0..0, menu::face_entries(self.lang, &face));
+                    if let Some(first) = e.get_mut(3) {
+                        first.separator_before = true;
+                    }
+                }
+                (Target::Widget(*k), e)
             }
             (None, Some(Key::Start)) => {
                 let mut e = menu::start_entries(self.lang, self.settings.start_button_image_path.is_some());
@@ -2826,6 +2835,9 @@ impl Dock {
                 Action::RemoveWidget => return self.remove_widget(*k),
                 Action::FramePicture => return inst.map(Command::PickFramePicture),
                 Action::FloatPicture => return inst.and_then(|i| widgets::frame_file(&self.widgets.data, &i)).map(Command::FloatPicture),
+                Action::FaceVolume => return inst.map(|i| Command::SaveNote(format!("volume:{i}"), "volume".into())),
+                Action::FaceWifi => return inst.map(|i| Command::SaveNote(format!("volume:{i}"), "wifi".into())),
+                Action::FaceBluetooth => return inst.map(|i| Command::SaveNote(format!("volume:{i}"), "bluetooth".into())),
                 _ => {}
             }
         }
