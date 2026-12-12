@@ -39,9 +39,6 @@ pub enum Action {
     FloatPicture,
     /// Start button: pick a picture and float it.
     FloatNew,
-    /// « Désinstaller »: asks once more in place (the row becomes « Oui, désinstaller X »).
-    Uninstall,
-    UninstallConfirm,
     /// « Changer l'icône… » / « Icône d'origine » on a dock app.
     AppIcon,
     AppIconReset,
@@ -132,7 +129,6 @@ impl Action {
             Action::StartPictureReset => "image",
             Action::FramePicture => "image-plus",
             Action::FloatPicture | Action::FloatNew => "picture-in-picture-2",
-            Action::Uninstall | Action::UninstallConfirm => "trash-2",
             Action::AppIcon => "image-plus",
             Action::AppIconReset => "image",
             Action::TaskManager => "activity",
@@ -186,9 +182,6 @@ pub fn app_entries_with(lang: Lang, windows: usize, can_launch: bool, pinned: bo
             }
         }
         None => {}
-    }
-    if can_launch {
-        e.push(entry(Action::Uninstall, i18n::ui(lang, "apps.uninstall"), '', true, true));
     }
     e
 }
@@ -324,8 +317,8 @@ mod tests {
     #[test]
     fn app_menus_follow_the_app_state() {
         let actions = |e: Vec<Entry>| e.iter().map(|e| e.action).collect::<Vec<_>>();
-        assert_eq!(actions(app_entries(Lang::En, 0, true, false)), [Action::Open, Action::RunAsAdmin, Action::Pin, Action::Uninstall]);
-        assert_eq!(actions(app_entries(Lang::En, 2, true, true)), [Action::NewWindow, Action::RunAsAdmin, Action::Close, Action::EndTask, Action::Unpin, Action::Uninstall]);
+        assert_eq!(actions(app_entries(Lang::En, 0, true, false)), [Action::Open, Action::RunAsAdmin, Action::Pin]);
+        assert_eq!(actions(app_entries(Lang::En, 2, true, true)), [Action::NewWindow, Action::RunAsAdmin, Action::Close, Action::EndTask, Action::Unpin]);
         assert_eq!(app_entries(Lang::En, 2, true, true)[2].label, "Close all windows");
         assert_eq!(app_entries(Lang::Fr, 0, true, false)[0].label, "Ouvrir");
         // Nothing can start it again (web app with no Start entry): Open and Pin are greyed out.

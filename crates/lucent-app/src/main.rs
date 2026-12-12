@@ -489,10 +489,6 @@ fn run(cmd: Command, icon: Option<[i32; 4]>, wake: Sender<()>) {
                     .map_err(|e| e.to_string())
                     .and_then(|db| apps_enum::save_pins(&db, apps_enum::with_pin(apps_enum::pins(), target.clone(), name.clone(), icon_key.clone(), exe)))
             }
-            Command::Uninstall(target, name) => {
-                widgets::act::uninstall(target.clone(), name.clone());
-                Ok(())
-            }
             Command::Unpin(target) => Db::open().map_err(|e| e.to_string()).and_then(|db| apps_enum::save_pins(&db, apps_enum::without_pin(apps_enum::pins(), target))),
             Command::SaveOrder(order) => Db::open().map_err(|e| e.to_string()).and_then(|db| {
                 // Re-read first: only `appOrder` changes, whatever else the Tauri app saved meanwhile.

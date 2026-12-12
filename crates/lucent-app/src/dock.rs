@@ -131,8 +131,6 @@ pub enum Command {
     /// An app pinned to Lucent's Start menu (Â« Ã‰pingler au menu DÃ©marrer Â»).
     PinStart { target: String, name: String, icon_key: String },
     UnpinStart(String),
-    /// Run the app's uninstaller (launch target, name), confirmed in the menu.
-    Uninstall(String, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2493,20 +2491,6 @@ impl Dock {
             if menu.contains(p) {
                 let row = menu.row_at(p)?;
                 let (target, action) = (menu.target.clone(), menu.entries[row].action);
-                // First click on Â« DÃ©sinstaller Â»: the row asks for confirmation and the menu stays open.
-                if action == menu::Action::Uninstall {
-                    let name = match &target {
-                        Target::App(id) => self.apps.iter().find(|a| &a.id == id).map(|a| a.name.clone()).unwrap_or_default(),
-                        _ => String::new(),
-                    };
-                    // shortcut: the confirm label is leaked (a few bytes per confirmation); give Entry an owned label if menus grow dynamic text.
-                    let label: &'static str = Box::leak(lucent_core::i18n::ui_fill(self.lang, "apps.uninstallConfirm", &[("name", &name)]).into_boxed_str());
-                    if let Some(m) = self.menu.as_mut() {
-                        m.entries[row].action = menu::Action::UninstallConfirm;
-                        m.entries[row].label = label;
-                    }
-                    return None;
-                }
                 // Restart / Shut down: the row asks first (« Restart now? »), the menu stays open.
                 if matches!(action, Action::Restart | Action::Shutdown) {
                     let label = Self::confirm_label(self.lang, action);
@@ -2669,13 +2653,12 @@ impl Dock {
             (Some(app), _) => {
                 let in_start = app.launch_path.as_ref().map(|p| self.start_pins.iter().any(|s| s == p));
                 let mut e = menu::app_entries_with(self.lang, app.windows.len(), app.launch_path.is_some(), app.pinned_path.is_some(), in_start);
-                let at = e.iter().position(|x| x.action == menu::Action::Uninstall).unwrap_or(e.len());
                 let custom = self.settings.app_icons.contains_key(&app.id);
                 let mut icons = vec![menu::Entry { action: menu::Action::AppIcon, label: lucent_core::i18n::bi(self.lang, "Changer l'icône…", "Change icon…"), icon: '\u{EB9F}', enabled: true, separator_before: true }];
                 if custom {
                     icons.push(menu::Entry { action: menu::Action::AppIconReset, label: lucent_core::i18n::bi(self.lang, "Icône d'origine", "Original icon"), icon: '\u{E7A7}', enabled: true, separator_before: false });
                 }
-                e.splice(at..at, icons);
+                e.extend(icons);
                 (Target::App(app.id.clone()), e)
             }
             (None, Some(Key::Widget(k))) => {
@@ -2874,7 +2857,6 @@ impl Dock {
             (Action::EndTask, Some(a)) => (!a.windows.is_empty()).then(|| Command::Kill(a.windows.iter().map(|w| w.hwnd).collect())),
             (Action::Pin, Some(a)) => a.launch_path.clone().map(|target| Command::Pin { target, name: a.name.clone(), icon_key: a.icon_key.clone() }),
             (Action::Unpin, Some(a)) => a.pinned_path.clone().map(Command::Unpin),
-            (Action::UninstallConfirm, Some(a)) => a.launch_path.clone().map(|t| Command::Uninstall(t, a.name.clone())),
             (Action::AppIcon, Some(a)) => Some(Command::PickAppIcon(a.id.clone())),
             (Action::AppIconReset, Some(a)) => Some(Command::ResetAppIcon(a.id.clone())),
             (Action::Settings, _) => Some(Command::Settings),
@@ -3198,8 +3180,7 @@ mod tests {
         let mut d = dock(Lang::En);
         assert_eq!({ let p = centre(&d, "c"); click(&mut d, Button::Right, p) }, None);
         let menu = d.menu.clone().expect("open");
-        assert_eq!(menu.entries.iter().map(|e| e.action).collect::<Vec<_>>(), [Action::NewWindow, Action::RunAsAdmin, Action::Close, Action::EndTask, Action::Unpin, Action::UnpinStart, Action::AppIcon, Action::Uninstall]);
-        let row = menu.rows[2];
+        let row = menu.rows[menu.entries.iter().position(|e| e.action == Action::Close).expect("close row")];
         assert_eq!(click(&mut d, Button::Left, (row[0] + 10.0, row[1] + 10.0)), Some(Command::Close(vec![8, 9])));
         assert!(d.menu.is_none());
         // Start button menu: its picture, then the dock entries (Â« Add Widgetsâ€¦ Â», Â« Restore and quit Â»).

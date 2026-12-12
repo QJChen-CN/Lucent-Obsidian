@@ -70,6 +70,11 @@ struct Volume {
     pending: Option<Pending>,
     apps: HashMap<u32, Pending>,
     last_wheel: Option<Instant>,
+    /// The flyout tab: sound (0), Wi-Fi (1) or Bluetooth (2).
+    tab: usize,
+    /// A clicked radio switch, held until a sample agrees (radio_on).
+    wifi_held: Option<(bool, Instant)>,
+    bt_held: Option<(bool, Instant)>,
 }
 
 impl DockWidget for Volume {
@@ -120,10 +125,66 @@ impl DockWidget for Volume {
     }
 
     fn flyout_width(&self, _cx: &Cx) -> Option<f32> {
-        Some(320.0)
+        // One small panel for the sound, the Wi-Fi and the Bluetooth: three tabs at its top.
+        Some(344.0)
     }
 
     fn flyout(&mut self, ui: &mut Ui, r: [f32; 4]) -> f32 {
+        let top = tabs(ui, r, r[1], &mut self.tab);
+        match self.tab {
+            1 => self.radio(ui, r, top, 0),
+            2 => self.radio(ui, r, top, 1),
+            _ => self.sound(ui, r, top),
+        }
+    }
+
+    fn needs(&self, open: bool) -> Vec<Need> {
+        // The radios and their lists only while the panel is open (Telemetry carries the radio states).
+        if open { vec![Need::Audio, Need::Mixer, Need::Telemetry, Need::Wifi, Need::Bluetooth] } else { vec![Need::Audio] }
+    }
+}
+
+/// The tabs of the panel (Volume, Wi-Fi, Bluetooth); the selected one is `tab`. Returns the y under them.
+fn tabs(ui: &mut Ui, r: [f32; 4], y: f32, tab: &mut usize) -> f32 {
+    let cx = ui.cx;
+    let keys = ["volume.title", "toggle.wifi", "toggle.bluetooth"];
+    let gap = 5.0;
+    let w = (r[2] - gap * 2.0) / 3.0;
+    for (i, key) in keys.iter().enumerate() {
+        let x = ui.at(r, i as f32 * (w + gap), w);
+        let row = [x, y, w, 28.0];
+        let fill = if *tab == i {
+            cx.theme.accent
+        } else if ui.hovered(row) {
+            cx.theme.card_hover
+        } else {
+            [0.0; 4]
+        };
+        ui.quad(Quad::new(x, y, w, 28.0, fill).radius(9.0));
+        let color = if *tab == i { [1.0; 4] } else { cx.theme.text };
+        ui.label(cx.t(key), 12.0, 600, x + 2.0, w - 4.0, y + 14.0, Align::Center, color);
+        if ui.clicked(row) {
+            *tab = i;
+        }
+    }
+    y + 38.0
+}
+
+/// A radio switch held until a sample agrees (or 15 s), as the Quick Toggles and the Start menu do.
+fn radio_on(held: &mut Option<(bool, Instant)>, cx: &Cx, key: &str) -> Option<bool> {
+    let real = cx.data.sample().and_then(|s| s.get("radios")).and_then(|r| r.get(key)).and_then(Value::as_bool);
+    match *held {
+        Some((on, at)) if real != Some(on) && at.elapsed().as_secs() < 15 => Some(on),
+        _ => {
+            *held = None;
+            real
+        }
+    }
+}
+
+impl Volume {
+    /// The sound tab: the master level, the outputs, the microphones and the per-app mixer.
+    fn sound(&mut self, ui: &mut Ui, r: [f32; 4], start: f32) -> f32 {
         let cx = ui.cx;
         let (text_c, muted_c, faint, accent) = (cx.theme.text, cx.theme.muted, cx.theme.faint, cx.theme.accent);
         let s = cx.data.get("audio:state");
@@ -131,7 +192,7 @@ impl DockWidget for Volume {
         let shown = resolve(&mut self.pending, num(s, "volume"), 1.5).unwrap_or(0.0);
         let small = cx.size.small;
         // Master: mute button, slider, value. A drag while muted moves the knob at once (the core un-mutes on a level > 0).
-        let mut y = r[1];
+        let mut y = start;
         let cy = y + 16.0;
         let level = if muted && self.pending.is_none() { 0.0 } else { shown };
         if ui.icon_button([ui.at(r, 0.0, 32.0), y, 32.0, 32.0], speaker(level, muted), 17.0, if muted { RED } else { text_c }, None) {
@@ -214,8 +275,20 @@ impl DockWidget for Volume {
         y + view - r[1]
     }
 
-    fn needs(&self, open: bool) -> Vec<Need> {
-        if open { vec![Need::Audio, Need::Mixer] } else { vec![Need::Audio] }
+    /// The Wi-Fi (0) or Bluetooth (1) tab: its switch, then its networks or devices.
+    fn radio(&mut self, ui: &mut Ui, r: [f32; 4], start: f32, i: usize) -> f32 {
+        let cx = ui.cx;
+        let key = if i == 0 { "wifi" } else { "bluetooth" };
+        let on = radio_on(if i == 0 { &mut self.wifi_held } else { &mut self.bt_held }, cx, key);
+        ui.label(cx.t(if i == 0 { "toggle.wifi" } else { "toggle.bluetooth" }), 13.0, 600, ui.at(r, 0.0, r[2] - 44.0), r[2] - 44.0, start + 9.0, Align::Start, cx.theme.text);
+        if let Some(v) = on {
+            if ui.toggle(ui.at(r, r[2] - 34.0, 34.0), start + 14.0, v) {
+                let held = if i == 0 { &mut self.wifi_held } else { &mut self.bt_held };
+                *held = Some((!v, Instant::now()));
+                ui.act(Act::Radio(if i == 0 { "wifi" } else { "bluetooth" }, !v));
+            }
+        }
+        super::system::radio_list(ui, r, start + 28.0, i, on) - r[1]
     }
 }
 
