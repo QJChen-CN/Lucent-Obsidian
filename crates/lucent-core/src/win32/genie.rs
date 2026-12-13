@@ -76,8 +76,9 @@ impl Style {
             (Style::Pop, true) => 360,
             (Style::Glide, false) => 320,
             (Style::Glide, true) => 380,
-            (Style::Genie, false) => 920,
-            (Style::Genie, true) => 990,
+            // 520 / 560 ms (macOS genie is ~0.4-0.5 s): 920 / 990 played 1.2 s at « smooth », felt as a freeze.
+            (Style::Genie, false) => 520,
+            (Style::Genie, true) => 560,
             _ => NORMAL_MS,
         };
         (base * SPEED_MS.load(Ordering::Relaxed) / NORMAL_MS) as u64

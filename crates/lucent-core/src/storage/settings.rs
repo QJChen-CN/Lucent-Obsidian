@@ -415,8 +415,15 @@ impl Default for Settings {
             dim_minimized: true,
             minimized_opacity: DEFAULT_MINIMIZED_OPACITY,
             capture_visible: false,
-            // « Réseau » (live network speed) is off on a fresh install: the bar is not a speedometer.
-            disabled_modules: vec!["network".into()],
+            // « Réseau » (live network speed) is off on a fresh install: the bar is not a speedometer. A desktop
+            // (no battery at all) also starts with the « plugged in » power tile off.
+            disabled_modules: {
+                let mut off = vec!["network".into()];
+                if !crate::win32::power::has_battery() {
+                    off.push("battery".into());
+                }
+                off
+            },
             apps_scope: "all".into(),
             app_order: Vec::new(),
             apps_max: 0,
@@ -877,7 +884,9 @@ mod tests {
         // A document already at revision 11 keeps exactly what the user turned on or off.
         let (s, _) = Settings::parse(r#"{"schema":11,"disabledModules":["bluetooth"]}"#);
         assert_eq!(s.disabled_modules, vec!["bluetooth".to_string()]);
-        assert_eq!(Settings::default().disabled_modules, vec!["network".to_string()]);
+        // A fresh document turns the same modules off as revision 11 does.
+        let expected: Vec<String> = if crate::win32::power::has_battery() { vec!["network".into()] } else { vec!["network".into(), "battery".into()] };
+        assert_eq!(Settings::default().disabled_modules, expected);
     }
 
     #[test]

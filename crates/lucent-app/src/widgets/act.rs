@@ -95,7 +95,7 @@ pub enum Act {
     /// Windows' dark mode on / off (Quick Toggles).
     DarkMode(bool),
     /// The media tile's corner button: the playing app's window (its SMTC source id).
-    ShowPlayer(String),
+
     /// The launcher: an app of the index added (path, name), Windows' Open dialog for a program or shortcut (owner,
     /// title), an added app taken out.
     GameAdd(String, String),
@@ -891,7 +891,6 @@ fn run(act: Act, host: &HostRef, rt: &tokio::runtime::Handle, poller: &Poller) {
                 report("launch game", open_game(&target, &args));
             })
         }
-        Act::ShowPlayer(source) => slow("player", move || report("show player", apps_enum::show_player(&source))),
         Act::DarkMode(on) => slow("dark mode", move || report("dark mode", lucent_core::win32::color_mode::set_dark(on))),
         Act::AppIconReset(id) => {
             if let Some(name) = host.settings().app_icons.get(&id).cloned() {
