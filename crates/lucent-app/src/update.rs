@@ -18,8 +18,15 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// « Update now » (Start menu): install as soon as the download is verified.
 static INSTALL_WHEN_READY: AtomicBool = AtomicBool::new(false);
 
+/// Local build: the in-app updater is off, so the official installer can never replace these changes again (turn this
+/// to `true` to take the official releases again).
+pub const ENABLED: bool = false;
+
 /// Checks at start, then every 3 hours, until an update is found (then it waits for the user).
 pub async fn watch(host: HostRef) {
+    if !ENABLED {
+        return;
+    }
     loop {
         if FOUND.lock().is_none() {
             check(host.clone()).await;
@@ -30,6 +37,9 @@ pub async fn watch(host: HostRef) {
 
 /// Download the found update and install it once verified.
 pub async fn update_now(host: HostRef) {
+    if !ENABLED {
+        return;
+    }
     INSTALL_WHEN_READY.store(true, Ordering::SeqCst);
     download(host).await;
 }
@@ -47,6 +57,11 @@ pub fn checked(r: &Result<Option<Release>, CheckError>) -> Value {
 }
 
 pub async fn check(host: HostRef) {
+    if !ENABLED {
+        // Nothing to compare with: the panel reads « up to date » and offers no install.
+        host.emit("update", json!({ "state": "latest" }));
+        return;
+    }
     if BUSY.swap(true, Ordering::SeqCst) {
         return;
     }

@@ -2653,10 +2653,14 @@ impl App {
             }
             settings::Do::Quit => self.quit(event_loop, concat!("main.rs:", line!())),
             settings::Do::Install(path) => {
-                // The installer starts from `main` once the taskbar is back and the mutex is released.
-                lucent_core::win32::exit_log(&format!("lucent-obsidian: update, installing {}", path.display()));
-                self.install = Some(path);
-                self.quit(event_loop, concat!("main.rs:", line!()));
+                if !update::ENABLED {
+                    lucent_core::win32::exit_log(&format!("lucent-obsidian: updates are off in this local build, not installing {}", path.display()));
+                } else {
+                    // The installer starts from `main` once the taskbar is back and the mutex is released.
+                    lucent_core::win32::exit_log(&format!("lucent-obsidian: update, installing {}", path.display()));
+                    self.install = Some(path);
+                    self.quit(event_loop, concat!("main.rs:", line!()));
+                }
             }
             settings::Do::ResetHistory => self.automations.reset_history(),
             settings::Do::Test(rule) => {
@@ -3418,7 +3422,11 @@ impl ApplicationHandler<UserEvent> for App {
                 Err(e) => eprintln!("lucent-obsidian: toast: {e}"),
             },
             UserEvent::Data(topic, v) if topic == "update:install" => {
-                if let Some(path) = v.as_str() {
+                if !update::ENABLED {
+                    if let Some(path) = v.as_str() {
+                        lucent_core::win32::exit_log(&format!("lucent-obsidian: updates are off in this local build, not installing {path}"));
+                    }
+                } else if let Some(path) = v.as_str() {
                     lucent_core::win32::exit_log(&format!("lucent-obsidian: update, installing {path}"));
                     self.install = Some(std::path::PathBuf::from(path));
                     self.quit(event_loop, concat!("main.rs:", line!()));
